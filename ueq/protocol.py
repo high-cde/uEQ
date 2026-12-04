@@ -51,7 +51,18 @@ def _difficulty(header: bytes, indices: Iterable[int]) -> bool:
     return hashlib.blake2b(msg, digest_size=4).digest()[0] == 0
 
 
-def verify_share(share: dict, last_tick: int = 0) -> dict:
+def verify_share(
+    share: dict,
+    last_tick: int = 0,
+    now_ms: int | None = None,
+    max_skew_ms: int | None = None,
+) -> dict:
+    """Verifica uno share µEQ.
+
+    `now_ms` e `max_skew_ms` sono opzionali: se passati, il verifier scarta
+    gli share con timestamp lontano dal proprio orologio (`stale_ts`).
+    Nota: `elapsed_ms` è dichiarato dal worker e non è verificabile.
+    """
     def fail(reason: str, node_id: str = "", tick: int = 0) -> dict:
         return {
             "accepted": False,
@@ -86,6 +97,8 @@ def verify_share(share: dict, last_tick: int = 0) -> dict:
         return fail("bad_shape", node_id, tick)
     if not isinstance(ts, int) or isinstance(ts, bool) or ts < 0:
         return fail("bad_shape", node_id, tick)
+    if now_ms is not None and max_skew_ms is not None and abs(int(now_ms) - ts) > max_skew_ms:
+        return fail("stale_ts", node_id, tick)
     if not isinstance(elapsed, int) or isinstance(elapsed, bool) or not 1 <= elapsed <= WINDOW_MS:
         return fail("window_exceeded", node_id, tick)
     if not isinstance(indices, list) or len(indices) != SOLUTION_LEN:
