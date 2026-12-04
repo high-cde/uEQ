@@ -18,6 +18,16 @@ python3 stats.py
 
 `UEQ_NODE` fissa l'id. `UEQ_LOG` sposta `shares.jsonl` (default: la directory corrente). Uno share fuori dai 48 ms viene scartato con `window_exceeded`.
 
+## Mining su ZNOTE (testnet)
+
+µEQ è l'algoritmo di mining di ZNOTE. Il server assegna `node_id`, `ts` e `tick`, il miner cerca il nonce sul **proprio hardware**:
+
+```bash
+python3 -m ueq.client --token-file ~/.znote-token --shares 5 --own-hardware
+```
+
+Il token è la sessione firma (SIWS) da https://x-zdos.it/launcher/znote/. Mai mining sul server ZDOS né nel browser dei visitatori.
+
 ## Deploy
 
 ```bash
@@ -42,3 +52,7 @@ Default invariati: `kali@192.168.1.211:~/zdos-staging`.
 | 80 | tick uint32 LE |
 
 `H(i) = BLAKE2b-48(header ‖ uint32le(i))`. La difficoltà è il primo byte di `BLAKE2b-32(header ‖ indici)` a zero.
+
+## Licenza
+
+MIT, © 2026 ZDOS1.3. Vedi `LICENSE`.
