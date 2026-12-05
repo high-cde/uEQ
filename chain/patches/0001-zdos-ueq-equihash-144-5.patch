@@ -1,0 +1,288 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 56e6dde..e1fbda6 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -386,3 +386,7 @@ unwrap_in_result = "warn"
+ 
+ # TODOs: fix this lint eventually
+ result_large_err = "allow"
++
++# ZDOS1.3: Equihash con personalizzazione configurabile (ZDOS_uEQ)
++[patch.crates-io]
++equihash = { path = "vendor/equihash" }
+diff --git a/zebra-chain/src/block/header.rs b/zebra-chain/src/block/header.rs
+index ddd0429..7505728 100644
+--- a/zebra-chain/src/block/header.rs
++++ b/zebra-chain/src/block/header.rs
+@@ -157,6 +157,8 @@ impl Header {
+     pub fn serialized_size(network: &Network) -> usize {
+         if network.is_regtest() {
+             Self::REGTEST_SERIALIZED_SIZE
++        } else if network.is_zdos() {
++            Self::SERIALIZED_SIZE - Solution::SERIALIZED_SIZE + Solution::ZDOS_SERIALIZED_SIZE
+         } else {
+             Self::SERIALIZED_SIZE
+         }
+diff --git a/zebra-chain/src/parameters/network.rs b/zebra-chain/src/parameters/network.rs
+index 9c3a209..8cdd28a 100644
+--- a/zebra-chain/src/parameters/network.rs
++++ b/zebra-chain/src/parameters/network.rs
+@@ -197,6 +197,15 @@ impl Network {
+         }
+     }
+ 
++    /// ZDOS1.3: `true` sulla testnet configurata `ZdosUeqTestnet` (Equihash 144,5 `ZDOS_uEQ`).
++    pub fn is_zdos(&self) -> bool {
++        if let Self::Testnet(params) = self {
++            params.network_name() == crate::work::equihash::ZDOS_NETWORK_NAME
++        } else {
++            false
++        }
++    }
++
+     /// Returns true if the network is Regtest, or false otherwise.
+     pub fn is_regtest(&self) -> bool {
+         if let Self::Testnet(params) = self {
+diff --git a/zebra-chain/src/work/equihash.rs b/zebra-chain/src/work/equihash.rs
+index 0a97200..213bf9f 100644
+--- a/zebra-chain/src/work/equihash.rs
++++ b/zebra-chain/src/work/equihash.rs
+@@ -34,6 +34,17 @@ pub(crate) const SOLUTION_SIZE: usize = 1344;
+ /// The size of an Equihash solution in bytes on Regtest (always 36).
+ pub(crate) const REGTEST_SOLUTION_SIZE: usize = 36;
+ 
++/// ZDOS1.3: rete di test privata µEQ (nome della testnet configurata).
++pub const ZDOS_NETWORK_NAME: &str = "ZdosUeqTestnet";
++/// ZDOS1.3: parametri Equihash della rete ZDOS (n, k).
++pub const ZDOS_N: u32 = 144;
++/// ZDOS1.3: parametro k della rete ZDOS.
++pub const ZDOS_K: u32 = 5;
++/// ZDOS1.3: personalizzazione BLAKE2b (8 byte) al posto di `ZcashPoW`.
++pub const ZDOS_PERSONAL: [u8; 8] = *b"ZDOS_uEQ";
++/// ZDOS1.3: dimensione della soluzione (144,5): 2^5 indici x 25 bit = 100 byte.
++pub(crate) const ZDOS_SOLUTION_SIZE: usize = 100;
++
+ /// Equihash Solution in compressed format.
+ ///
+ /// A wrapper around `[u8; n]` where `n` is the solution size because
+@@ -50,6 +61,8 @@ pub enum Solution {
+     Common(#[serde(with = "BigArray")] [u8; SOLUTION_SIZE]),
+     /// Equihash solution on Regtest
+     Regtest(#[serde(with = "BigArray")] [u8; REGTEST_SOLUTION_SIZE]),
++    /// ZDOS1.3: soluzione Equihash(144,5) personalizzata `ZDOS_uEQ`
++    Zdos(#[serde(with = "BigArray")] [u8; ZDOS_SOLUTION_SIZE]),
+ }
+ 
+ impl Solution {
+@@ -65,6 +78,7 @@ impl Solution {
+         match self {
+             Solution::Common(solution) => solution.as_slice(),
+             Solution::Regtest(solution) => solution.as_slice(),
++            Solution::Zdos(solution) => solution.as_slice(),
+         }
+     }
+ 
+@@ -74,8 +88,6 @@ impl Solution {
+         // TODO:
+         // - Add Equihash parameters field to `testnet::Parameters`
+         // - Update `Solution::Regtest` variant to hold a `Vec` to support arbitrary parameters - rename to `Other`
+-        let n = 200;
+-        let k = 9;
+         let nonce = &header.nonce;
+ 
+         let mut input = Vec::new();
+@@ -87,7 +99,17 @@ impl Solution {
+         // This data is kept constant during solver runs, so the verifier API takes it separately.
+         let input = &input[0..Solution::INPUT_LENGTH];
+ 
+-        equihash::is_valid_solution(n, k, input, nonce.as_ref(), self.value())?;
++        match self {
++            Solution::Zdos(_) => equihash::is_valid_solution_personal(
++                &ZDOS_PERSONAL,
++                ZDOS_N,
++                ZDOS_K,
++                input,
++                nonce.as_ref(),
++                self.value(),
++            )?,
++            _ => equihash::is_valid_solution(200, 9, input, nonce.as_ref(), self.value())?,
++        }
+ 
+         Ok(())
+     }
+@@ -102,6 +124,11 @@ impl Solution {
+                 bytes.copy_from_slice(solution);
+                 Ok(Self::Common(bytes))
+             }
++            ZDOS_SOLUTION_SIZE => {
++                let mut bytes = [0; ZDOS_SOLUTION_SIZE];
++                bytes.copy_from_slice(solution);
++                Ok(Self::Zdos(bytes))
++            }
+             REGTEST_SOLUTION_SIZE => {
+                 let mut bytes = [0; REGTEST_SOLUTION_SIZE];
+                 bytes.copy_from_slice(solution);
+@@ -121,6 +148,14 @@ impl Solution {
+     /// the 36-byte solution and its 1-byte CompactSize length prefix.
+     pub const REGTEST_SERIALIZED_SIZE: usize = 1 + REGTEST_SOLUTION_SIZE;
+ 
++    /// ZDOS1.3: dimensione serializzata sulla rete ZDOS (100 byte + 1 byte CompactSize).
++    pub const ZDOS_SERIALIZED_SIZE: usize = 1 + ZDOS_SOLUTION_SIZE;
++
++    /// ZDOS1.3: `true` se la soluzione è nel formato della rete ZDOS.
++    pub fn is_zdos(&self) -> bool {
++        matches!(self, Solution::Zdos(_))
++    }
++
+     /// Returns the size of the serialized solution on `network`, in bytes,
+     /// including its CompactSize length prefix.
+     ///
+@@ -129,6 +164,8 @@ impl Solution {
+     pub fn serialized_size(network: &Network) -> usize {
+         if network.is_regtest() {
+             Self::REGTEST_SERIALIZED_SIZE
++        } else if network.is_zdos() {
++            Self::ZDOS_SERIALIZED_SIZE
+         } else {
+             Self::SERIALIZED_SIZE
+         }
+diff --git a/zebra-consensus/src/block.rs b/zebra-consensus/src/block.rs
+index 3622ed1..9356725 100644
+--- a/zebra-consensus/src/block.rs
++++ b/zebra-consensus/src/block.rs
+@@ -555,6 +555,10 @@ where
+                 // Do the difficulty checks first, to raise the threshold for
+                 // attacks that use any other fields.
+                 check::difficulty_is_valid(&block.header, &network, &height, &hash)?;
++                // ZDOS1.3: su ZdosUeqTestnet solo soluzioni (144,5) ZDOS_uEQ, altrove mai.
++                if block.header.solution.is_zdos() != network.is_zdos() {
++                    Err(BlockError::WrongEquihashParams(height, hash))?;
++                }
+                 check::equihash_solution_is_valid(&block.header)?;
+             }
+ 
+diff --git a/zebra-consensus/src/error.rs b/zebra-consensus/src/error.rs
+index a806db4..bb6e403 100644
+--- a/zebra-consensus/src/error.rs
++++ b/zebra-consensus/src/error.rs
+@@ -469,6 +469,10 @@ impl TransactionError {
+ #[derive(Error, Clone, Debug, PartialEq, Eq)]
+ #[allow(missing_docs)]
+ pub enum BlockError {
++    /// ZDOS1.3: soluzione Equihash con parametri diversi da quelli della rete.
++    #[error("block {0:?} {1:?} has an Equihash solution with the wrong parameters for this network")]
++    WrongEquihashParams(zebra_chain::block::Height, zebra_chain::block::Hash),
++
+     #[error("block contains invalid transactions")]
+     Transaction(#[from] TransactionError),
+ 
+diff --git a/zebra-state/src/service/non_finalized_state/chain.rs b/zebra-state/src/service/non_finalized_state/chain.rs
+index b6303ff..8e124aa 100644
+--- a/zebra-state/src/service/non_finalized_state/chain.rs
++++ b/zebra-state/src/service/non_finalized_state/chain.rs
+@@ -2599,6 +2599,8 @@ fn solution_size(block: &block::Block) -> u32 {
+     let size = match block.header.solution {
+         Solution::Common(_) => Solution::SERIALIZED_SIZE,
+         Solution::Regtest(_) => Solution::REGTEST_SERIALIZED_SIZE,
++        // ZDOS1.3: soluzione Equihash(144,5) ZDOS_uEQ
++        Solution::Zdos(_) => Solution::ZDOS_SERIALIZED_SIZE,
+     };
+ 
+     u32::try_from(size).expect("solutions are shorter than a block, which fits in a u32")
+diff --git a/vendor/equihash/src/verify.rs b/vendor/equihash/src/verify.rs
+index 297e437..89a4e7e 100644
+--- a/vendor/equihash/src/verify.rs
++++ b/vendor/equihash/src/verify.rs
+@@ -127,7 +127,12 @@ impl fmt::Display for Kind {
+ }
+ 
+ pub(crate) fn initialise_state(n: u32, k: u32, digest_len: u8) -> Blake2bState {
+-    let mut personalization: Vec<u8> = Vec::from("ZcashPoW");
++    initialise_state_personal(b"ZcashPoW", n, k, digest_len)
++}
++
++/// ZDOS1.3: come `initialise_state`, con prefisso di personalizzazione a 8 byte scelto dalla rete.
++pub(crate) fn initialise_state_personal(prefix: &[u8; 8], n: u32, k: u32, digest_len: u8) -> Blake2bState {
++    let mut personalization: Vec<u8> = Vec::from(&prefix[..]);
+     personalization.write_all(&n.to_le_bytes()).unwrap();
+     personalization.write_all(&k.to_le_bytes()).unwrap();
+ 
+@@ -282,6 +287,33 @@ pub fn is_valid_solution(
+     .map_err(Error)
+ }
+ 
++/// ZDOS1.3: verifica con personalizzazione BLAKE2b diversa da `ZcashPoW` (es. `ZDOS_uEQ`).
++/// Non usa il percorso veloce `LeafHasher`, che ha `ZcashPoW` fisso.
++pub fn is_valid_solution_personal(
++    prefix: &[u8; 8],
++    n: u32,
++    k: u32,
++    input: &[u8],
++    nonce: &[u8],
++    soln: &[u8],
++) -> Result<(), Error> {
++    if prefix == b"ZcashPoW" {
++        return is_valid_solution(n, k, input, nonce, soln);
++    }
++    let p = Params::new(n, k).ok_or(Error(Kind::InvalidParams))?;
++    let indices = indices_from_minimal(p, soln).ok_or(Error(Kind::InvalidParams))?;
++    let mut state = initialise_state_personal(prefix, p.n, p.k, p.hash_output());
++    state.update(input);
++    state.update(nonce);
++    tree::validate_tree(&p, &indices, |blocks, digests| {
++        for (block, digest) in blocks.iter().zip(digests) {
++            let hash = generate_hash(&state, *block);
++            digest[..hash.as_bytes().len()].copy_from_slice(hash.as_bytes());
++        }
++    })
++    .map_err(Error)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::{is_valid_solution, is_valid_solution_iterative, is_valid_solution_recursive};
+@@ -390,3 +422,31 @@ mod tests {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod zdos_tests {
++    use super::{is_valid_solution, is_valid_solution_personal};
++    use crate::minimal::minimal_from_indices;
++    use crate::test_vectors::VALID_TEST_VECTORS;
++
++    #[test]
++    fn zcashpow_prefix_is_unchanged() {
++        for tv in VALID_TEST_VECTORS {
++            for soln in tv.solutions {
++                let enc = minimal_from_indices(tv.params, soln);
++                is_valid_solution(tv.params.n, tv.params.k, tv.input, &tv.nonce, &enc).unwrap();
++                is_valid_solution_personal(b"ZcashPoW", tv.params.n, tv.params.k, tv.input, &tv.nonce, &enc).unwrap();
++            }
++        }
++    }
++
++    #[test]
++    fn zcash_solutions_fail_with_zdos_personalization() {
++        for tv in VALID_TEST_VECTORS {
++            for soln in tv.solutions {
++                let enc = minimal_from_indices(tv.params, soln);
++                assert!(is_valid_solution_personal(b"ZDOS_uEQ", tv.params.n, tv.params.k, tv.input, &tv.nonce, &enc).is_err());
++            }
++        }
++    }
++}
+diff --git a/vendor/equihash/src/lib.rs b/vendor/equihash/src/lib.rs
+index 6f3de5d..ae5ce00 100644
+--- a/vendor/equihash/src/lib.rs
++++ b/vendor/equihash/src/lib.rs
+@@ -40,7 +40,7 @@ mod verify;
+ #[cfg(test)]
+ mod test_vectors;
+ 
+-pub use verify::{Error, is_valid_solution};
++pub use verify::{Error, is_valid_solution, is_valid_solution_personal};
+ 
+ #[cfg(feature = "solver")]
+ mod blake2b;

@@ -1,0 +1,44 @@
+# zebrad · testnet PRIVATA µEQ (ZdosUeqTestnet) · ZDOS1.3 · BOZZA
+# Solo su macchine proprie, in locale. Niente nodi pubblici, niente mainnet.
+# Richiede zebrad compilato con le patch in chain/patches/ (Equihash 144,5 "ZDOS_uEQ").
+
+[network]
+network = "Testnet"
+listen_addr = "127.0.0.1:28233"
+initial_testnet_peers = []
+cache_dir = false
+
+[network.testnet_parameters]
+# Il nome attiva le regole ZDOS nel codice patchato (Network::is_zdos()).
+network_name = "ZdosUeqTestnet"
+# "ZDQ1": magic diverso da Mainnet/Testnet/Regtest di Zcash.
+network_magic = [0x5a, 0x44, 0x51, 0x31]
+# Hash del blocco genesis ZDOS: da calcolare (vedi README, passo 3). Valore segnaposto.
+genesis_hash = "0000000000000000000000000000000000000000000000000000000000000000"
+slow_start_interval = 0
+# Nessun founders reward, nessun dev fund, nessun lockbox, nessun premine.
+funding_streams = []
+lockbox_disbursements = []
+should_allow_unshielded_coinbase_spends = false
+disable_pow = false
+
+[network.testnet_parameters.activation_heights]
+BeforeOverwinter = 1
+Overwinter = 1
+Sapling = 1
+Blossom = 1
+Heartwood = 1
+Canopy = 1
+NU5 = 1
+NU6 = 1
+
+[rpc]
+listen_addr = "127.0.0.1:28232"
+enable_cookie_auth = true
+
+[mining]
+# Indirizzo unificato con ricevitore Orchard del tuo wallet di test.
+miner_address = "DA_IMPOSTARE"
+
+[state]
+ephemeral = true
