@@ -22,6 +22,7 @@ Parametri di rete (in `zebrad-zdos-testnet.toml`, testnet configurata di Zebra, 
 - `git apply --check` della patch su Zebra v7.2.0 pulito: OK.
 - `cargo check -p zebra-consensus` e `cargo check -p zebrad` (Rust 1.100.0): OK.
 - Test del crate equihash patchato: 18 passati, di cui 2 nuovi ZDOS (i vettori Zcash passano con `ZcashPoW` e falliscono con `ZDOS_uEQ`).
+- `cargo build --bin zebrad` (debug): OK. Con `zebrad-zdos-testnet.toml` il nodo parte come `ZdosUeqTestnet` (magic `5a445131`, solo 127.0.0.1, senza peer) e aspetta il genesis. Prova fatta con un genesis_hash di prova.
 - Non ancora: genesis, mining di blocchi 144,5, transazioni Orchard su questa rete.
 
 ## Cosa manca, detto onestamente

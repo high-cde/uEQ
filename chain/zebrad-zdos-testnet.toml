@@ -19,8 +19,8 @@ slow_start_interval = 0
 # Nessun founders reward, nessun dev fund, nessun lockbox, nessun premine.
 funding_streams = []
 lockbox_disbursements = []
-should_allow_unshielded_coinbase_spends = false
 disable_pow = false
+checkpoints = false
 
 [network.testnet_parameters.activation_heights]
 BeforeOverwinter = 1
