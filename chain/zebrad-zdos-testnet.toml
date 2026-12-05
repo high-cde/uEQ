@@ -13,8 +13,11 @@ cache_dir = false
 network_name = "ZdosUeqTestnet"
 # "ZDQ1": magic diverso da Mainnet/Testnet/Regtest di Zcash.
 network_magic = [0x5a, 0x44, 0x51, 0x31]
-# Hash del blocco genesis ZDOS: da calcolare (vedi README, passo 3). Valore segnaposto.
-genesis_hash = "0000000000000000000000000000000000000000000000000000000000000000"
+# Hash del blocco genesis ZDOS minato con chain/tools/mkgenesis.py (vedi README).
+genesis_hash = "2d1ec530533d354bca45f816be690d33b4b9ada8647490f86ec5141f88fa64a9"
+# Solo per la testnet privata: bersaglio piu' facile (~2^254) cosi' un solver CPU semplice mina un blocco in ~15-60 s.
+# Nessuna promessa di sicurezza: valore da rialzare per qualsiasi rete reale.
+target_difficulty_limit = "3fffff0000000000000000000000000000000000000000000000000000000000"
 slow_start_interval = 0
 # Nessun founders reward, nessun dev fund, nessun lockbox, nessun premine.
 funding_streams = []
@@ -34,11 +37,12 @@ NU6 = 1
 
 [rpc]
 listen_addr = "127.0.0.1:28232"
-enable_cookie_auth = true
+enable_cookie_auth = false   # solo 127.0.0.1; riattivare se si espone altrove
+debug_force_finished_sync = true   # rete privata senza peer: considera il nodo sincronizzato
 
 [mining]
 # Indirizzo unificato con ricevitore Orchard del tuo wallet di test.
-miner_address = "DA_IMPOSTARE"
+miner_address = "tmEYoLxrajpAc1ya32QWiNCQ5QcMEPmbqHk"   # indirizzo trasparente di test (chiave solo sulla box)
 
 [state]
 ephemeral = true

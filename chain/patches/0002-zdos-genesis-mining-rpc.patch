@@ -1,0 +1,125 @@
+diff --git a/zebra-chain/src/block/genesis.rs b/zebra-chain/src/block/genesis.rs
+index 271d791..3cc1d07 100644
+--- a/zebra-chain/src/block/genesis.rs
++++ b/zebra-chain/src/block/genesis.rs
+@@ -17,3 +17,17 @@ pub fn regtest_genesis_block() -> Arc<Block> {
+         .map(Arc::new)
+         .expect("hard-coded Regtest genesis block data must deserialize successfully")
+ }
++
++/// Genesis block for ZdosUeqTestnet (Equihash 144,5, personalization `ZDOS_uEQ`).
++///
++/// Mined with `chain/tools/mkgenesis.py` in the uEQ repository: coinbase of value 0 on an
++/// `OP_RETURN` output (unspendable), no premine, no founders reward.
++pub fn zdos_genesis_block() -> Arc<Block> {
++    let bytes = <Vec<u8>>::from_hex(include_str!("genesis/block-zdos-0.txt").trim())
++        .expect("Block bytes are in valid hex representation");
++
++    bytes
++        .zcash_deserialize_into()
++        .map(Arc::new)
++        .expect("hard-coded ZDOS genesis block data must deserialize successfully")
++}
+diff --git a/zebra-chain/src/block/genesis/block-zdos-0.txt b/zebra-chain/src/block/genesis/block-zdos-0.txt
+new file mode 100644
+index 0000000..6f3effc
+--- /dev/null
++++ b/zebra-chain/src/block/genesis/block-zdos-0.txt
+@@ -0,0 +1 @@
++0400000000000000000000000000000000000000000000000000000000000000000000008b88ba61a8d6524ecfe12d16042bc41de7d5daa4b3d4b1b4702a5a5957a949a80000000000000000000000000000000000000000000000000000000000000000615a136bffff3f20060000000000000000000000000000000000000000000000000000000000000064023f908e8eb38d116cc770e8915ab3d209491e5318ad8626ec032efd2289686487abbb75c35391272c823aa295fa5f61d4040544e9964ce1e1e2f5b45172d0e22de73bdafaa1fd7ff67d7716d780fc2596b463ae3b1c4d5258e502fefac1a55d31885d750101000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff071f0104455a6361736830623963346565663862376363343137656535303031653335303039383462366665613335363833613763616331343161303433633432303634383335643334ffffffff010000000000000000206a1e5a646f73556571546573746e6574205a444f53312e332067656e6573697300000000
+diff --git a/zebra-chain/src/work/equihash.rs b/zebra-chain/src/work/equihash.rs
+index 213bf9f..b18c062 100644
+--- a/zebra-chain/src/work/equihash.rs
++++ b/zebra-chain/src/work/equihash.rs
+@@ -177,6 +177,16 @@ impl Solution {
+         Self::Common([0; SOLUTION_SIZE])
+     }
+ 
++    /// Network-aware version of [`Self::for_proposal`]: returns the all-zero null solution
++    /// with the size used by `network` (100 bytes for ZdosUeqTestnet, Equihash(144,5)).
++    pub fn for_proposal_on(network: &Network) -> Self {
++        if network.is_zdos() {
++            Self::Zdos([0; ZDOS_SOLUTION_SIZE])
++        } else {
++            Self::for_proposal()
++        }
++    }
++
+     /// Mines and returns one or more [`Solution`]s based on a template `header`.
+     /// The returned header contains a valid `nonce` and `solution`.
+     ///
+diff --git a/zebra-rpc/src/methods/types/get_block_template/proposal.rs b/zebra-rpc/src/methods/types/get_block_template/proposal.rs
+index fdd30de..14bd9c3 100644
+--- a/zebra-rpc/src/methods/types/get_block_template/proposal.rs
++++ b/zebra-rpc/src/methods/types/get_block_template/proposal.rs
+@@ -333,7 +333,7 @@ pub fn proposal_block_from_template(
+             time,
+             difficulty_threshold,
+             nonce: [0; 32].into(),
+-            solution: Solution::for_proposal(),
++            solution: Solution::for_proposal_on(net),
+         }),
+         transactions,
+     })
+diff --git a/zebrad/src/commands/start.rs b/zebrad/src/commands/start.rs
+index 91f7860..4ca8ad3 100644
+--- a/zebrad/src/commands/start.rs
++++ b/zebrad/src/commands/start.rs
+@@ -92,7 +92,7 @@ use tokio::{
+ use tower::{builder::ServiceBuilder, util::BoxService, ServiceExt};
+ use tracing::Instrument;
+ 
+-use zebra_chain::block::genesis::regtest_genesis_block;
++use zebra_chain::block::genesis::{regtest_genesis_block, zdos_genesis_block};
+ use zebra_consensus::router::BackgroundTaskHandles;
+ use zebra_rpc::{
+     config::rpc::StaticCredentialsError, methods::RpcImpl, server::RpcServer, SubmitBlockChannel,
+@@ -278,8 +278,9 @@ impl StartCmd {
+ 
+         let config = APPLICATION.config();
+         let is_regtest = config.network.network.is_regtest();
++        let is_zdos = config.network.network.is_zdos();
+ 
+-        let config = if is_regtest {
++        let config = if is_regtest || is_zdos {
+             Arc::new(ZebradConfig {
+                 mempool: mempool::Config {
+                     debug_enable_at_height: Some(0),
+@@ -718,16 +719,20 @@ impl StartCmd {
+         // that multi-hop block propagation works: gossiped blocks that arrive out of
+         // order (e.g. only the latest tip hash was gossiped) will be recovered by the
+         // syncer using block locators within REGTEST_SYNC_RESTART_DELAY (2 seconds).
+-        if is_regtest
++        if (is_regtest || is_zdos)
+             && !syncer
+                 .state_contains(config.network.network.genesis_hash())
+                 .await?
+         {
+             let genesis_hash = block_verifier_router
+                 .clone()
+-                .oneshot(zebra_consensus::Request::Commit(regtest_genesis_block()))
++                .oneshot(zebra_consensus::Request::Commit(if is_zdos {
++                    zdos_genesis_block()
++                } else {
++                    regtest_genesis_block()
++                }))
+                 .await
+-                .expect("should validate Regtest genesis block");
++                .expect("should validate genesis block");
+ 
+             assert_eq!(
+                 genesis_hash,
+diff --git a/zebrad/src/components/sync/status.rs b/zebrad/src/components/sync/status.rs
+index 314a7cf..63d11ee 100644
+--- a/zebrad/src/components/sync/status.rs
++++ b/zebrad/src/components/sync/status.rs
+@@ -38,7 +38,8 @@ impl SyncStatus {
+         let (recent_sync_lengths, latest_sync_length) = RecentSyncLengths::new();
+         let status = SyncStatus {
+             latest_sync_length,
+-            is_regtest: network.is_regtest(),
++            // ZDOS: rete privata isolata, nessun peer da attendere
++            is_regtest: network.is_regtest() || network.is_zdos(),
+             diagnostics: watch::channel(SyncDiagnostics::default()).1,
+         };
+ 

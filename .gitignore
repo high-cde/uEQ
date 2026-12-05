@@ -1,3 +1,5 @@
 __pycache__/
 shares.jsonl
 *.pyc
+chain/solver/eq144
+__pycache__/
